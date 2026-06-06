@@ -63,6 +63,7 @@ mod bug_fix_tests {
                     name: "dep-gpl".to_string(),
                     version: "1.0.0".to_string(),
                     license: Some(LicenseType::Gpl2),
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,
@@ -71,6 +72,7 @@ mod bug_fix_tests {
                     name: "dep-mit".to_string(),
                     version: "1.0.0".to_string(),
                     license: Some(LicenseType::Mit),
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,
@@ -81,7 +83,10 @@ mod bug_fix_tests {
         let checker = CompatibilityChecker::new(false);
         let report = checker.check(&project).unwrap();
 
-        // 检查没有重复的错误（同一对许可证只应出现一次）
+        // MIT project + GPL-2.0 dep should be flagged as incompatible
+        assert!(!report.is_compatible, "MIT project with GPL-2.0 dep should be incompatible");
+
+        // Check no duplicate errors (same license pair should appear only once)
         let mut seen_pairs = Vec::new();
         for error in &report.errors {
             let pair = format!("{}:{}", error.license1, error.license2);
@@ -228,6 +233,7 @@ license = "MIT"
                     name: "gpl3-dep".to_string(),
                     version: "1.0.0".to_string(),
                     license: Some(LicenseType::Gpl3),
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,
@@ -252,6 +258,7 @@ license = "MIT"
                     name: "gpl2-dep".to_string(),
                     version: "1.0.0".to_string(),
                     license: Some(LicenseType::Gpl2),
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,
@@ -280,6 +287,7 @@ license = "MIT"
                     name: "pkg,with,commas".to_string(),
                     version: "1.0.0".to_string(),
                     license: Some(LicenseType::Mit),
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,
@@ -304,6 +312,7 @@ license = "MIT"
                     name: "pkg\"with\"quotes".to_string(),
                     version: "1.0.0".to_string(),
                     license: Some(LicenseType::Mit),
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,
@@ -332,6 +341,7 @@ license = "MIT"
                     name: "<script>alert('xss')</script>".to_string(),
                     version: "1.0.0".to_string(),
                     license: Some(LicenseType::Mit),
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,
@@ -420,6 +430,7 @@ license = "MIT"
                     name: "serde".to_string(),
                     version: "1.0.0".to_string(),
                     license: Some(LicenseType::Mit),
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,
@@ -428,6 +439,7 @@ license = "MIT"
                     name: "serde".to_string(),
                     version: "2.0.0".to_string(),
                     license: Some(LicenseType::Mit),
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,
@@ -460,6 +472,7 @@ license = "MIT"
                     name: "ignored-pkg".to_string(),
                     version: "1.0.0".to_string(),
                     license: Some(LicenseType::Gpl3),
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,
@@ -497,6 +510,7 @@ license = "MIT"
                     name: "some-pkg".to_string(),
                     version: "1.0.0".to_string(),
                     license: Some(LicenseType::Gpl3),
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,
@@ -536,5 +550,38 @@ license = "MIT"
         // to_string() 应该通过 Display trait 工作
         assert_eq!(LicenseType::Mit.to_string(), "MIT");
         assert_eq!(LicenseType::Apache2.to_string(), "Apache-2.0");
+    }
+
+    // =========================================================================
+    // 新增：CC0-1.0 / 0BSD / BSL-1.0 一级变体
+    // =========================================================================
+
+    #[test]
+    fn test_new_variants_parse_correctly() {
+        // CC0-1.0
+        assert_eq!(LicenseType::from_str("CC0-1.0"), LicenseType::Cc0);
+        assert_eq!(LicenseType::from_str("CC0"), LicenseType::Cc0);
+        // 0BSD
+        assert_eq!(LicenseType::from_str("0BSD"), LicenseType::ZeroBsd);
+        // BSL-1.0
+        assert_eq!(LicenseType::from_str("BSL-1.0"), LicenseType::Bsl1);
+        assert_eq!(LicenseType::from_str("Boost"), LicenseType::Bsl1);
+    }
+
+    #[test]
+    fn test_new_variants_display() {
+        assert_eq!(LicenseType::Cc0.to_string(), "CC0-1.0");
+        assert_eq!(LicenseType::ZeroBsd.to_string(), "0BSD");
+        assert_eq!(LicenseType::Bsl1.to_string(), "BSL-1.0");
+    }
+
+    #[test]
+    fn test_new_variants_are_permissive() {
+        assert!(LicenseType::Cc0.is_permissive());
+        assert!(!LicenseType::Cc0.is_copyleft());
+        assert!(LicenseType::ZeroBsd.is_permissive());
+        assert!(!LicenseType::ZeroBsd.is_copyleft());
+        assert!(LicenseType::Bsl1.is_permissive());
+        assert!(!LicenseType::Bsl1.is_copyleft());
     }
 }

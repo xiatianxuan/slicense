@@ -192,8 +192,25 @@ impl ReportGenerator {
     }
 
     fn csv_escape(s: &str) -> String {
-        if s.contains(',') || s.contains('"') || s.contains('\n') {
-            format!("\"{}\"", s.replace('"', "\"\""))
+        let needs_prefix_guard = s.starts_with('=')
+            || s.starts_with('+')
+            || s.starts_with('-')
+            || s.starts_with('@')
+            || s.starts_with('\t')
+            || s.starts_with('\r');
+        let needs_quoting = needs_prefix_guard
+            || s.contains(',')
+            || s.contains('"')
+            || s.contains('\n')
+            || s.contains('\r');
+
+        if needs_quoting {
+            // 前缀加单引号防止公式注入（Excel/LibreOffice），同时标准 CSV 转义
+            if needs_prefix_guard {
+                format!("\"'{}\"", s.replace('"', "\"\""))
+            } else {
+                format!("\"{}\"", s.replace('"', "\"\""))
+            }
         } else {
             s.to_string()
         }
@@ -337,5 +354,41 @@ impl ReportGenerator {
         for (license, count) in sorted {
             println!("  {}: {}", license, count);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_csv_escape_formula_injection_equals() {
+        let escaped = ReportGenerator::csv_escape("=cmd|'/C calc'!A0");
+        assert!(escaped.starts_with("\"'"), "Should prefix with single quote to prevent formula injection");
+        assert!(escaped.ends_with('"'));
+    }
+
+    #[test]
+    fn test_csv_escape_formula_injection_plus_minus() {
+        let escaped_plus = ReportGenerator::csv_escape("+dangerous");
+        assert!(escaped_plus.starts_with("\"'"));
+        let escaped_minus = ReportGenerator::csv_escape("-dangerous");
+        assert!(escaped_minus.starts_with("\"'"));
+        let escaped_at = ReportGenerator::csv_escape("@SUM(A1)");
+        assert!(escaped_at.starts_with("\"'"));
+    }
+
+    #[test]
+    fn test_csv_escape_normal_values() {
+        assert_eq!(ReportGenerator::csv_escape("MIT"), "MIT");
+        assert_eq!(ReportGenerator::csv_escape("Apache-2.0"), "Apache-2.0");
+    }
+
+    #[test]
+    fn test_csv_escape_commas_and_quotes() {
+        let escaped = ReportGenerator::csv_escape("MIT, Apache-2.0");
+        assert_eq!(escaped, "\"MIT, Apache-2.0\"");
+        let escaped = ReportGenerator::csv_escape("say \"hello\"");
+        assert_eq!(escaped, "\"say \"\"hello\"\"\"");
     }
 }

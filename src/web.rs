@@ -5,6 +5,14 @@ use anyhow::Result;
 use colored::Colorize;
 use std::net::TcpListener;
 
+fn html_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#x27;")
+}
+
 pub struct WebUI {
     config: SlicenseConfig,
 }
@@ -35,7 +43,15 @@ impl WebUI {
                 Ok(mut stream) => {
                     let html = html.clone();
                     let response = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        "HTTP/1.1 200 OK\r\n\
+                         Content-Type: text/html; charset=utf-8\r\n\
+                         Content-Length: {}\r\n\
+                         Connection: close\r\n\
+                         X-Content-Type-Options: nosniff\r\n\
+                         X-Frame-Options: DENY\r\n\
+                         Cache-Control: no-store\r\n\
+                         Content-Security-Policy: default-src 'self'; style-src 'unsafe-inline'\r\n\
+                         \r\n{}",
                         html.len(),
                         html
                     );
@@ -53,7 +69,7 @@ impl WebUI {
 
     fn render_page(project: &ProjectInfo, report: &crate::models::LicenseReport) -> String {
         let license_dist_rows: String = report.summary.license_distribution.iter()
-            .map(|(l, c)| format!("<tr><td>{}</td><td>{}</td></tr>", l, c))
+            .map(|(l, c)| format!("<tr><td>{}</td><td>{}</td></tr>", html_escape(l), c))
             .collect::<Vec<_>>()
             .join("");
 
@@ -65,16 +81,19 @@ impl WebUI {
                 let direct = if d.is_direct { "✓" } else { "" };
                 format!(
                     "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
-                    d.name, d.version, license, direct
+                    html_escape(&d.name), html_escape(&d.version), html_escape(&license), direct
                 )
             })
             .collect::<Vec<_>>()
             .join("");
 
         let copyleft_warning = if report.summary.has_copyleft {
+            let escaped_pkgs: Vec<String> = report.summary.copyleft_packages.iter()
+                .map(|p| html_escape(p))
+                .collect();
             format!(
                 "<div class='warning'>⚠️ Copyleft licenses detected: {}</div>",
-                report.summary.copyleft_packages.join(", ")
+                escaped_pkgs.join(", ")
             )
         } else {
             String::new()
@@ -155,10 +174,10 @@ impl WebUI {
     </div>
 </body>
 </html>"#,
-            project.name,
-            project.name,
-            project.version,
-            report.project_license.as_ref().map(|l| l.to_string()).unwrap_or_else(|| "N/A".to_string()),
+            html_escape(&project.name),
+            html_escape(&project.name),
+            html_escape(&project.version),
+            html_escape(&report.project_license.as_ref().map(|l| l.to_string()).unwrap_or_else(|| "N/A".to_string())),
             report.generated_at,
             report.summary.total_dependencies,
             report.summary.direct_dependencies,
@@ -186,6 +205,7 @@ mod tests {
                     name: "serde".to_string(),
                     version: "1.0.0".to_string(),
                     license: Some(LicenseType::Mit),
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,

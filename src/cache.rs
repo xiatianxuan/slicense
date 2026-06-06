@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct CacheEntry {
-    license: Option<String>,
-    timestamp: u64,
+pub struct CacheEntry {
+    pub license: Option<String>,
+    pub timestamp: u64,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -19,13 +19,14 @@ pub struct LicenseCache {
 
 impl LicenseCache {
     pub fn new(cache_dir: Option<&Path>) -> Result<Self> {
-        let cache_dir = cache_dir
-            .map(|p| p.to_path_buf())
-            .unwrap_or_else(|| {
-                dirs::cache_dir()
-                    .unwrap_or_else(|| PathBuf::from("."))
-                    .join("slicense")
-            });
+        let cache_dir = match cache_dir {
+            Some(p) => p.to_path_buf(),
+            None => {
+                let base = dirs::cache_dir()
+                    .context("Cannot determine cache directory. Use --cache-dir to specify one.")?;
+                base.join("slicense")
+            }
+        };
 
         fs::create_dir_all(&cache_dir)
             .context("Failed to create cache directory")?;
@@ -100,6 +101,23 @@ impl LicenseCache {
 
     pub fn size(&self) -> usize {
         self.entries.len()
+    }
+
+    /// 获取缓存文件路径
+    pub fn cache_path(&self) -> &std::path::Path {
+        &self.cache_path
+    }
+
+    /// 获取缓存文件大小（字节）
+    pub fn file_size(&self) -> u64 {
+        std::fs::metadata(&self.cache_path)
+            .map(|m| m.len())
+            .unwrap_or(0)
+    }
+
+    /// 获取所有缓存条目
+    pub fn entries(&self) -> &std::collections::HashMap<String, CacheEntry> {
+        &self.entries
     }
 }
 

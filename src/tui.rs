@@ -14,6 +14,7 @@ use ratatui::{
     widgets::{BarChart, Block, Borders, Gauge, List, ListItem, ListState, Paragraph, Tabs},
     Frame, Terminal,
 };
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io;
 
@@ -27,7 +28,7 @@ enum Tab {
 pub struct TuiApp {
     project: ProjectInfo,
     active_tab: Tab,
-    dep_list_state: ListState,
+    dep_list_state: RefCell<ListState>,
     search_query: String,
     search_mode: bool,
     filtered_indices: Vec<usize>,
@@ -43,7 +44,7 @@ impl TuiApp {
         Self {
             project,
             active_tab: Tab::Dependencies,
-            dep_list_state,
+            dep_list_state: RefCell::new(dep_list_state),
             search_query: String::new(),
             search_mode: false,
             filtered_indices,
@@ -59,13 +60,14 @@ impl TuiApp {
 
         let result = self.run_app(&mut terminal);
 
-        disable_raw_mode()?;
-        execute!(
+        // 清理终端状态，但始终返回原始错误
+        let _ = disable_raw_mode();
+        let _ = execute!(
             terminal.backend_mut(),
             LeaveAlternateScreen,
             DisableMouseCapture
-        )?;
-        terminal.show_cursor()?;
+        );
+        let _ = terminal.show_cursor();
 
         result
     }
@@ -126,6 +128,7 @@ impl TuiApp {
                         if self.active_tab == Tab::Dependencies {
                             let i = self
                                 .dep_list_state
+                                .borrow()
                                 .selected()
                                 .map(|i| {
                                     if i >= self.filtered_indices.len().saturating_sub(1) {
@@ -135,13 +138,14 @@ impl TuiApp {
                                     }
                                 })
                                 .unwrap_or(0);
-                            self.dep_list_state.select(Some(i));
+                            self.dep_list_state.borrow_mut().select(Some(i));
                         }
                     }
                     KeyCode::Up | KeyCode::Char('k') => {
                         if self.active_tab == Tab::Dependencies {
                             let i = self
                                 .dep_list_state
+                                .borrow()
                                 .selected()
                                 .map(|i| {
                                     if i == 0 {
@@ -151,7 +155,7 @@ impl TuiApp {
                                     }
                                 })
                                 .unwrap_or(0);
-                            self.dep_list_state.select(Some(i));
+                            self.dep_list_state.borrow_mut().select(Some(i));
                         }
                     }
                     _ => {}
@@ -181,7 +185,7 @@ impl TuiApp {
                 .collect();
         }
         if !self.filtered_indices.is_empty() {
-            self.dep_list_state.select(Some(0));
+            self.dep_list_state.borrow_mut().select(Some(0));
         }
     }
 
@@ -305,7 +309,8 @@ impl TuiApp {
             )
             .highlight_symbol("▶ ");
 
-        f.render_stateful_widget(list, area, &mut self.dep_list_state.clone());
+        // Borrow state mutably for render_stateful_widget
+        f.render_stateful_widget(list, area, &mut self.dep_list_state.borrow_mut());
     }
 
     fn render_distribution(&self, f: &mut Frame, area: Rect) {

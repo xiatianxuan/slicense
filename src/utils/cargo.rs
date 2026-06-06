@@ -36,7 +36,6 @@ impl CargoParser {
         Ok(cargo_lock.package)
     }
 
-    #[allow(dead_code)]
     pub fn get_dependency_version(name: &str, path: &Path) -> Result<Option<String>> {
         let cargo_lock = Self::parse_cargo_lock(path)?;
         let pkg = cargo_lock.package.iter().find(|p| p.name == name);
@@ -60,6 +59,7 @@ impl CargoParser {
                     name: p.name,
                     version: p.version,
                     license: None,
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct,

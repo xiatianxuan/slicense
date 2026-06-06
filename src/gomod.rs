@@ -70,11 +70,17 @@ impl GoParser {
 
                 if let Some((name, version)) = Self::parse_require_line(dep_line) {
                     let is_indirect = dep_line.contains("// indirect");
+                    let repo_url = if name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '/' | '~')) {
+                        Some(format!("https://{}", name))
+                    } else {
+                        None
+                    };
                     deps.push(Dependency {
                         name: name.clone(),
                         version: version.clone(),
                         license: None,
-                        repository: Some(format!("https://{}", name)),
+                        spdx_expression: None,
+                        repository: repo_url,
                         description: None,
                         is_direct: !is_indirect,
                     });

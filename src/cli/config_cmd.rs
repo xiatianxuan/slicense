@@ -7,8 +7,21 @@ use super::ConfigAction;
 
 pub async fn run(action: ConfigAction) -> Result<()> {
     match action {
-        ConfigAction::Init { path } => {
-            SlicenseConfig::generate_default(&path)?;
+        ConfigAction::Init { path, preset } => {
+            let config = if let Some(p) = preset {
+                match p.as_str() {
+                    "enterprise" => SlicenseConfig::enterprise_preset(),
+                    "startup" => SlicenseConfig::startup_preset(),
+                    "permissive" => SlicenseConfig::permissive_preset(),
+                    _ => anyhow::bail!(
+                        "Unknown preset '{}'. Use: enterprise, startup, permissive",
+                        p
+                    ),
+                }
+            } else {
+                SlicenseConfig::default()
+            };
+            config.save(&path)?;
             println!("{}", format!("✓ {}", i18n::t("config.created")).green().bold());
             println!("  File: {}", path.join(".slicense.toml").display());
         }

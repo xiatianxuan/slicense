@@ -1,5 +1,4 @@
 use crate::config::SlicenseConfig;
-use crate::core::LicenseDetector;
 use crate::models::ProjectInfo;
 use anyhow::Result;
 use colored::Colorize;
@@ -39,23 +38,29 @@ impl ProjectScanner {
     pub fn find_projects(&self, root_path: &Path, depth: usize) -> Vec<PathBuf> {
         let mut projects = Vec::new();
 
-        // 检查根目录是否是项目
-        if root_path.join("Cargo.toml").exists() {
+        // 检查根目录是否是项目（支持多种语言生态）
+        if Self::is_project_dir(root_path) {
             projects.push(root_path.to_path_buf());
         }
 
         // 递归查找子目录
         for entry in WalkDir::new(root_path)
             .max_depth(depth)
+            .follow_links(false)
             .into_iter()
             .filter_entry(|e| {
                 let name = e.file_name().to_string_lossy();
+                // 跳过符号链接
+                if e.path_is_symlink() {
+                    return false;
+                }
                 !name.starts_with('.') && name != "target" && name != "node_modules"
+                    && name != "__pycache__" && name != "vendor"
             })
         {
             if let Ok(entry) = entry {
                 let path = entry.path();
-                if path != root_path && path.join("Cargo.toml").exists() {
+                if path != root_path && Self::is_project_dir(path) {
                     projects.push(path.to_path_buf());
                 }
             }
@@ -64,9 +69,22 @@ impl ProjectScanner {
         projects
     }
 
+    fn is_project_dir(path: &Path) -> bool {
+        path.join("Cargo.toml").exists()
+            || path.join("package.json").exists()
+            || path.join("go.mod").exists()
+            || path.join("requirements.txt").exists()
+            || path.join("pyproject.toml").exists()
+            || path.join("pom.xml").exists()
+            || path.join("build.gradle").exists()
+            || path.join("build.gradle.kts").exists()
+            || path.join("Gemfile").exists()
+            || path.join("pubspec.yaml").exists()
+            || path.join("packages.config").exists()
+    }
+
     async fn scan_single(&self, path: &Path) -> Result<ScanResult> {
-        let mut detector = LicenseDetector::new()?;
-        let project = detector.detect(path).await?;
+        let project = crate::package_manager::parse_project(path)?;
 
         Ok(ScanResult {
             path: path.to_path_buf(),

@@ -121,6 +121,7 @@ impl NpmParser {
                     name,
                     version,
                     license,
+                    spdx_expression: None,
                     repository: info.resolved.clone(),
                     description: None,
                     is_direct: false,
@@ -131,7 +132,7 @@ impl NpmParser {
         // npm v1 格式 (dependencies 字段)
         if deps.is_empty() {
             if let Some(dependencies) = &lock.dependencies {
-                Self::collect_v1_deps(dependencies, &mut deps);
+                Self::collect_v1_deps(dependencies, &mut deps, 0);
             }
         }
 
@@ -141,7 +142,12 @@ impl NpmParser {
     fn collect_v1_deps(
         deps: &HashMap<String, LockDep>,
         result: &mut Vec<Dependency>,
+        depth: usize,
     ) {
+        const MAX_DEPTH: usize = 64;
+        if depth > MAX_DEPTH {
+            return;
+        }
         for (name, info) in deps {
             let version = info.version.clone().unwrap_or_else(|| "0.0.0".to_string());
             let license = info.license.as_ref().and_then(|l| match l {
@@ -152,13 +158,14 @@ impl NpmParser {
                 name: name.clone(),
                 version,
                 license,
+                spdx_expression: None,
                 repository: None,
                 description: None,
                 is_direct: false,
             });
             // 递归处理嵌套依赖
             if let Some(nested) = &info.dependencies {
-                Self::collect_v1_deps(nested, result);
+                Self::collect_v1_deps(nested, result, depth + 1);
             }
         }
     }
@@ -175,6 +182,7 @@ impl NpmParser {
                 name: name.clone(),
                 version: version.clone(),
                 license: None,
+                spdx_expression: None,
                 repository: None,
                 description: None,
                 is_direct: true,
@@ -184,23 +192,37 @@ impl NpmParser {
     }
 
     fn extract_name_from_path(path: &str) -> String {
-        // path 格式: "node_modules/@scope/name" 或 "node_modules/name"
-        let parts: Vec<&str> = path.split("node_modules/").collect();
-        if let Some(rest) = parts.last() {
-            let rest = rest.trim_end_matches('/');
-            if rest.starts_with('@') {
-                // scoped package: @scope/name
-                let segments: Vec<&str> = rest.splitn(3, '/').collect();
-                if segments.len() >= 2 {
-                    return format!("{}/{}", segments[0], segments[1]);
-                }
-            }
-            // 取第一段（排除嵌套的 node_modules）
-            if let Some(first) = rest.split('/').next() {
-                return first.to_string();
+        // npm lockfile v2/v3 uses paths like:
+        //   "node_modules/express"
+        //   "node_modules/@babel/core"
+        //   "node_modules/foo/node_modules/bar"
+        //   "node_modules/foo/node_modules/@scope/pkg"
+        // We need the LAST package segment after the last "node_modules/".
+        let last_segment = path
+            .rsplit("node_modules/")
+            .next()
+            .unwrap_or(path);
+
+        let last_segment = last_segment.trim_end_matches('/');
+
+        if last_segment.is_empty() {
+            return String::new();
+        }
+
+        if last_segment.starts_with('@') {
+            // scoped package: @scope/name
+            let segments: Vec<&str> = last_segment.splitn(3, '/').collect();
+            if segments.len() >= 2 {
+                return format!("{}/{}", segments[0], segments[1]);
             }
         }
-        String::new()
+
+        // Take only the package name (before any nested node_modules)
+        last_segment
+            .split('/')
+            .next()
+            .unwrap_or(last_segment)
+            .to_string()
     }
 }
 
@@ -265,6 +287,25 @@ mod tests {
         assert_eq!(
             NpmParser::extract_name_from_path("node_modules/@babel/core"),
             "@babel/core"
+        );
+    }
+
+    #[test]
+    fn test_extract_name_from_nested_path() {
+        // Nested node_modules
+        assert_eq!(
+            NpmParser::extract_name_from_path("node_modules/foo/node_modules/bar"),
+            "bar"
+        );
+        // Nested scoped package
+        assert_eq!(
+            NpmParser::extract_name_from_path("node_modules/foo/node_modules/@scope/pkg"),
+            "@scope/pkg"
+        );
+        // Empty root entry
+        assert_eq!(
+            NpmParser::extract_name_from_path(""),
+            ""
         );
     }
 

@@ -109,14 +109,33 @@ impl FileWatcher {
 
     fn get_watch_files(&self) -> Vec<PathBuf> {
         let candidates = [
+            // Cargo (Rust)
             "Cargo.toml",
             "Cargo.lock",
+            // npm (Node.js)
             "package.json",
             "package-lock.json",
+            "npm-shrinkwrap.json",
+            // Go
             "go.mod",
             "go.sum",
+            // pip (Python)
             "requirements.txt",
             "pyproject.toml",
+            "Pipfile",
+            "Pipfile.lock",
+            // Maven / Gradle (Java)
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            // NuGet (.NET)
+            "packages.config",
+            // Ruby
+            "Gemfile",
+            "Gemfile.lock",
+            // Dart / Flutter
+            "pubspec.yaml",
+            "pubspec.lock",
         ];
 
         candidates

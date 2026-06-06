@@ -81,6 +81,34 @@ pub struct CycloneDXLicenseId {
 pub struct SBOMGenerator;
 
 impl SBOMGenerator {
+    /// 清理 SPDX ID 中的非法字符（只允许 [a-zA-Z0-9.-]）
+    fn sanitize_spdx_id(name: &str) -> String {
+        name.chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '-' })
+            .collect()
+    }
+
+    /// 清理 URI 组件中的不安全字符
+    fn sanitize_uri_component(s: &str) -> String {
+        s.chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_' | '~'))
+            .collect()
+    }
+
+    /// 根据依赖名推断 purl 类型
+    fn infer_purl_type(dep: &crate::models::Dependency) -> &'static str {
+        let name = &dep.name;
+        if name.starts_with('@') || (!name.contains(':') && !name.contains('/') && dep.repository.as_deref().map_or(false, |r| r.contains("npmjs"))) {
+            "pkg:npm"
+        } else if name.starts_with("github.com/") {
+            "pkg:golang"
+        } else if name.contains(':') {
+            "pkg:maven"
+        } else {
+            "pkg:cargo"
+        }
+    }
+
     pub fn generate_spdx(project: &ProjectInfo) -> SPDXDocument {
         let now = Utc::now().to_rfc3339();
 
@@ -88,7 +116,7 @@ impl SBOMGenerator {
         let mut relationships = Vec::new();
 
         // 添加项目本身
-        let project_id = format!("SPDXRef-Package-{}", project.name);
+        let project_id = format!("SPDXRef-Package-{}", Self::sanitize_spdx_id(&project.name));
         packages.push(SPDXPackage {
             spdx_id: project_id.clone(),
             name: project.name.clone(),
@@ -106,7 +134,7 @@ impl SBOMGenerator {
 
         // 添加依赖
         for dep in &project.dependencies {
-            let dep_id = format!("SPDXRef-Package-{}-{}", dep.name, dep.version);
+            let dep_id = format!("SPDXRef-Package-{}-{}", Self::sanitize_spdx_id(&dep.name), dep.version);
             packages.push(SPDXPackage {
                 spdx_id: dep_id.clone(),
                 name: dep.name.clone(),
@@ -137,8 +165,8 @@ impl SBOMGenerator {
             name: format!("{}-{}", project.name, project.version),
             document_namespace: format!(
                 "https://spdx.org/spdxdocs/{}-{}-{}",
-                project.name,
-                project.version,
+                Self::sanitize_uri_component(&project.name),
+                Self::sanitize_uri_component(&project.version),
                 Utc::now().timestamp()
             ),
             creation_info: CreationInfo {
@@ -160,7 +188,13 @@ impl SBOMGenerator {
                 .map(|l| l.to_string())
                 .unwrap_or_else(|| "UNKNOWN".to_string());
 
-            let purl = format!("pkg:cargo/{}@{}", dep.name, dep.version);
+            let purl_type = Self::infer_purl_type(dep);
+            let purl = format!(
+                "{}/{}@{}",
+                purl_type,
+                Self::sanitize_uri_component(&dep.name),
+                Self::sanitize_uri_component(&dep.version)
+            );
 
             components.push(CycloneDXComponent {
                 component_type: "library".to_string(),
@@ -229,6 +263,7 @@ mod tests {
                     name: "serde".to_string(),
                     version: "1.0.0".to_string(),
                     license: Some(LicenseType::Mit),
+                    spdx_expression: None,
                     repository: Some("https://github.com/serde-rs/serde".to_string()),
                     description: None,
                     is_direct: true,

@@ -111,8 +111,14 @@ impl PipParser {
             return None;
         }
 
-        // 保留原始字符串用于版本解析，只在解析包名时去掉 extras
         let raw = req.trim();
+
+        // 先剥离环境标记（分号后面的部分）
+        let raw = if let Some(semi_pos) = raw.find(';') {
+            raw[..semi_pos].trim()
+        } else {
+            raw
+        };
 
         // 解析 name 和 version specifier
         // 支持: ==, >=, <=, ~=, !=, >, <
@@ -131,35 +137,27 @@ impl PipParser {
             0
         };
 
-        // 从 extras 结束后开始找版本号
+        // 从 extras 结束后开始找版本号 — 按最早出现位置而非优先级
         let after_name = if name_end > 0 { &raw[name_end..] } else { raw };
 
-        for sep in &separators {
-            if let Some(pos) = after_name.find(sep) {
-                // 包名是 extras 之前的部分（去掉 extras）
-                name = if name_end > 0 {
-                    raw[..name_end].split('[').next().unwrap_or(&raw[..name_end]).trim().to_string()
-                } else {
-                    raw[..pos].trim().to_string()
-                };
-                let ver_part = after_name[pos + sep.len()..].trim();
-                if let Some(comma_pos) = ver_part.find(',') {
-                    version = format!("{}{}", sep, ver_part[..comma_pos].trim());
-                } else {
-                    version = format!("{}{}", sep, ver_part);
-                }
-                break;
-            }
+        let best_sep = separators.iter()
+            .filter_map(|sep| after_name.find(sep).map(|pos| (pos, *sep, sep.len())))
+            .min_by_key(|&(pos, _, _)| pos);
+
+        if let Some((pos, sep, sep_len)) = best_sep {
+            name = if name_end > 0 {
+                raw[..name_end].split('[').next().unwrap_or(&raw[..name_end]).trim().to_string()
+            } else {
+                raw[..pos].trim().to_string()
+            };
+            let ver_part = after_name[pos + sep_len..].trim();
+            // 保留完整的版本约束（包括逗号分隔的多个约束）
+            version = format!("{}{}", sep, ver_part);
         }
 
         if name.is_empty() {
             // 没有版本约束，整个字符串就是包名
             name = raw.split('[').next().unwrap_or(raw).trim().to_string();
-        }
-
-        // 跳过环境标记
-        if let Some(semi_pos) = name.find(';') {
-            name = name[..semi_pos].trim().to_string();
         }
 
         if name.is_empty() {
@@ -170,6 +168,7 @@ impl PipParser {
             name,
             version,
             license: None,
+            spdx_expression: None,
             repository: None,
             description: None,
             is_direct: true,

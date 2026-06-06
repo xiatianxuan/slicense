@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::str::FromStr;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub enum LicenseType {
@@ -16,6 +17,12 @@ pub enum LicenseType {
     Unlicense,
     Isc,
     Zlib,
+    Cc0,
+    Bsl1,
+    ZeroBsd,
+    CcBy4,
+    Epl2,
+    Osl3,
     Custom(String),
 }
 
@@ -41,8 +48,12 @@ impl LicenseType {
             "ISC" => LicenseType::Isc,
             "ZLIB" | "ZLIB/LIBPNG" => LicenseType::Zlib,
             "AGPL-3.0" | "AGPL3" | "AGPL-3" => LicenseType::Agpl3,
-            "CC0-1.0" | "CC0" | "0BSD" => LicenseType::Custom(s.to_string()),
-            "BSL-1.0" | "BOOST" => LicenseType::Custom("BSL-1.0".to_string()),
+            "CC0-1.0" | "CC0" => LicenseType::Cc0,
+            "0BSD" => LicenseType::ZeroBsd,
+            "BSL-1.0" | "BOOST" | "BOOST SOFTWARE LICENSE" => LicenseType::Bsl1,
+            "CC-BY-4.0" | "CCBY4" | "CREATIVE COMMONS ATTRIBUTION 4.0" => LicenseType::CcBy4,
+            "EPL-2.0" | "EPL2" | "ECLIPSE PUBLIC LICENSE 2.0" => LicenseType::Epl2,
+            "OSL-3.0" | "OSL3" | "OPEN SOFTWARE LICENSE 3.0" => LicenseType::Osl3,
             _ => LicenseType::Custom(s.to_string()),
         }
     }
@@ -80,13 +91,26 @@ impl fmt::Display for LicenseType {
             LicenseType::Unlicense => write!(f, "Unlicense"),
             LicenseType::Isc => write!(f, "ISC"),
             LicenseType::Zlib => write!(f, "Zlib"),
+            LicenseType::Cc0 => write!(f, "CC0-1.0"),
+            LicenseType::Bsl1 => write!(f, "BSL-1.0"),
+            LicenseType::ZeroBsd => write!(f, "0BSD"),
+            LicenseType::CcBy4 => write!(f, "CC-BY-4.0"),
+            LicenseType::Epl2 => write!(f, "EPL-2.0"),
+            LicenseType::Osl3 => write!(f, "OSL-3.0"),
             LicenseType::Custom(s) => write!(f, "{}", s),
         }
     }
 }
 
+impl FromStr for LicenseType {
+    type Err = std::convert::Infallible;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(LicenseType::from_str(s))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[allow(dead_code)]
 pub struct License {
     pub license_type: LicenseType,
     pub name: String,
@@ -94,7 +118,6 @@ pub struct License {
     pub url: String,
 }
 
-#[allow(dead_code)]
 impl License {
     pub fn get_template(&self) -> &str {
         &self.template
@@ -102,7 +125,6 @@ impl License {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[allow(dead_code)]
 pub struct LicenseCompatibility {
     pub license1: LicenseType,
     pub license2: LicenseType,

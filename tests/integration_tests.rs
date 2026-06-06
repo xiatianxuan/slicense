@@ -15,6 +15,15 @@ mod tests {
     }
 
     #[test]
+    fn test_license_type_parse_via_fromstr_trait() {
+        assert_eq!("MIT".parse::<LicenseType>().unwrap(), LicenseType::Mit);
+        assert_eq!("Apache-2.0".parse::<LicenseType>().unwrap(), LicenseType::Apache2);
+        assert_eq!("GPL-3.0".parse::<LicenseType>().unwrap(), LicenseType::Gpl3);
+        // Custom licenses should also parse (never fails)
+        assert!(matches!("CustomLicense".parse::<LicenseType>().unwrap(), LicenseType::Custom(_)));
+    }
+
+    #[test]
     fn test_license_type_display() {
         assert_eq!(LicenseType::Mit.to_string(), "MIT");
         assert_eq!(LicenseType::Apache2.to_string(), "Apache-2.0");
@@ -76,6 +85,7 @@ mod tests {
                     name: "dep1".to_string(),
                     version: "1.0.0".to_string(),
                     license: Some(LicenseType::Mit),
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,
@@ -84,6 +94,7 @@ mod tests {
                     name: "dep2".to_string(),
                     version: "1.0.0".to_string(),
                     license: Some(LicenseType::Apache2),
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,
@@ -108,6 +119,7 @@ mod tests {
                     name: "unknown-dep".to_string(),
                     version: "1.0.0".to_string(),
                     license: None,
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,
@@ -132,6 +144,7 @@ mod tests {
                     name: "unknown-dep".to_string(),
                     version: "1.0.0".to_string(),
                     license: None,
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,
@@ -155,6 +168,7 @@ mod tests {
                     name: "dep1".to_string(),
                     version: "1.0.0".to_string(),
                     license: Some(LicenseType::Mit),
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,
@@ -163,6 +177,7 @@ mod tests {
                     name: "dep2".to_string(),
                     version: "2.0.0".to_string(),
                     license: Some(LicenseType::Apache2),
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: false,
@@ -189,6 +204,7 @@ mod tests {
                     name: "dep1".to_string(),
                     version: "1.0.0".to_string(),
                     license: Some(LicenseType::Mit),
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,
@@ -216,6 +232,7 @@ mod tests {
                     name: "dep1".to_string(),
                     version: "1.0.0".to_string(),
                     license: Some(LicenseType::Mit),
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,

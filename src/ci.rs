@@ -36,9 +36,7 @@ impl CiRunner {
                         "Package '{}' uses denied license: {}",
                         dep.name, license_str
                     ));
-                }
-
-                if !self.config.is_license_allowed(&license_str) {
+                } else if !self.config.is_license_allowed(&license_str) {
                     warnings.push(format!(
                         "Package '{}' uses non-allowed license: {}",
                         dep.name, license_str
@@ -99,6 +97,106 @@ impl CiRunner {
             }
         }
     }
+
+    /// 生成 GitHub Actions CI 模板
+    pub fn generate_github_actions() -> String {
+        r#"name: License Check
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  license-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install slicense
+        run: cargo install slicense
+
+      - name: Check license compatibility
+        run: slicense check --ci .
+
+      - name: Generate license report
+        run: slicense report --format json --output license-report.json .
+
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        with:
+          name: license-report
+          path: license-report.json
+"#.to_string()
+    }
+
+    /// 生成 GitLab CI 模板
+    pub fn generate_gitlab_ci() -> String {
+        r#"license-check:
+  image: rust:latest
+  stage: test
+  before_script:
+    - cargo install slicense
+  script:
+    - slicense check --ci .
+    - slicense report --format json --output license-report.json
+  artifacts:
+    paths:
+      - license-report.json
+    expire_in: 1 week
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "develop"
+"#.to_string()
+    }
+
+    /// 生成 CI 模板文件
+    pub fn generate_ci_template(platform: &str, output_dir: &std::path::Path) -> Result<()> {
+        use std::fs;
+
+        match platform {
+            "github" => {
+                let dir = output_dir.join(".github").join("workflows");
+                fs::create_dir_all(&dir)?;
+                let path = dir.join("license-check.yml");
+                if path.exists() {
+                    let existing = fs::read_to_string(&path)?;
+                    if existing.contains("license-check") {
+                        println!("  ⚠ license-check workflow already exists in {}", path.display());
+                        return Ok(());
+                    }
+                }
+                fs::write(&path, Self::generate_github_actions())?;
+                println!("  ✓ Created {}", path.display());
+            }
+            "gitlab" => {
+                let path = output_dir.join(".gitlab-ci.yml");
+                // 如果文件已存在，追加到末尾
+                if path.exists() {
+                    let existing = fs::read_to_string(&path)?;
+                    if existing.contains("license-check") {
+                        println!("  ⚠ license-check job already exists in {}", path.display());
+                        return Ok(());
+                    }
+                    let mut content = existing;
+                    if !content.ends_with('\n') {
+                        content.push('\n');
+                    }
+                    content.push_str(&Self::generate_gitlab_ci());
+                    fs::write(&path, content)?;
+                } else {
+                    fs::write(&path, Self::generate_gitlab_ci())?;
+                }
+                println!("  ✓ Created/Updated {}", path.display());
+            }
+            _ => {
+                anyhow::bail!("Unsupported CI platform: '{}'. Use 'github' or 'gitlab'", platform);
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug)]
@@ -123,6 +221,7 @@ mod tests {
                     name: "dep1".to_string(),
                     version: "1.0.0".to_string(),
                     license: Some(LicenseType::Mit),
+                    spdx_expression: None,
                     repository: None,
                     description: None,
                     is_direct: true,
