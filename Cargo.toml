@@ -16,13 +16,10 @@ toml = "0.8"
 regex = "1"
 reqwest = { version = "0.12", features = ["json"] }
 tokio = { version = "1", features = ["full"] }
+futures = "0.3"
 colored = "2"
 chrono = { version = "0.4", features = ["serde"] }
 anyhow = "1"
-thiserror = "1"
-tera = "1"
-serde_derive = "1"
-handlebars = "5"
 dirs = "5"
 open = "5"
 walkdir = "2"
@@ -30,6 +27,7 @@ ratatui = "0.29"
 crossterm = "0.28"
 notify = "7"
 notify-debouncer-mini = "0.5"
+ctrlc = "3"
 
 [dev-dependencies]
 tempfile = "3"

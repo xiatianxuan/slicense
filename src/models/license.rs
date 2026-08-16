@@ -16,6 +16,8 @@ pub enum LicenseType {
     Unlicense,
     Isc,
     Zlib,
+    Cc01,
+    Bsl10,
     Custom(String),
 }
 
@@ -41,8 +43,9 @@ impl LicenseType {
             "ISC" => LicenseType::Isc,
             "ZLIB" | "ZLIB/LIBPNG" => LicenseType::Zlib,
             "AGPL-3.0" | "AGPL3" | "AGPL-3" => LicenseType::Agpl3,
-            "CC0-1.0" | "CC0" | "0BSD" => LicenseType::Custom(s.to_string()),
-            "BSL-1.0" | "BOOST" => LicenseType::Custom("BSL-1.0".to_string()),
+            "CC0-1.0" | "CC0" => LicenseType::Cc01,
+            "BSL-1.0" | "BOOST" => LicenseType::Bsl10,
+            "0BSD" => LicenseType::Custom("0BSD".to_string()),
             _ => LicenseType::Custom(s.to_string()),
         }
     }
@@ -80,6 +83,8 @@ impl fmt::Display for LicenseType {
             LicenseType::Unlicense => write!(f, "Unlicense"),
             LicenseType::Isc => write!(f, "ISC"),
             LicenseType::Zlib => write!(f, "Zlib"),
+            LicenseType::Cc01 => write!(f, "CC0-1.0"),
+            LicenseType::Bsl10 => write!(f, "BSL-1.0"),
             LicenseType::Custom(s) => write!(f, "{}", s),
         }
     }

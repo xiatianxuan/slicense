@@ -1,6 +1,6 @@
 use crate::config::SlicenseConfig;
+use crate::core::LicenseDetector;
 use crate::i18n;
-use crate::package_manager;
 use anyhow::Result;
 use colored::Colorize;
 use notify_debouncer_mini::{new_debouncer, DebouncedEventKind};
@@ -75,35 +75,37 @@ impl FileWatcher {
     }
 
     fn run_check(&self) {
-        match package_manager::parse_project(&self.path) {
-            Ok(project) => {
-                let checker = crate::core::CompatibilityChecker::new(false);
-                match checker.check(&project) {
-                    Ok(report) => {
-                        if report.is_compatible && report.warnings.is_empty() {
-                            println!("{}", format!("✅ {}", i18n::t("watch.all_compatible")).green());
-                        } else {
-                            if !report.errors.is_empty() {
-                                println!("{}", format!("❌ {}:", i18n::t("check.errors")).red().bold());
-                                for err in &report.errors {
-                                    println!(
-                                        "   ✗ {} ({}) ↔ {} ({})",
-                                        err.package1, err.license1, err.package2, err.license2
-                                    );
-                                }
-                            }
-                            if !report.warnings.is_empty() {
-                                println!("{}", format!("⚠️  {}:", i18n::t("check.warnings")).yellow().bold());
-                                for warn in &report.warnings {
-                                    println!("   ⚠ {}: {}", warn.package, warn.message);
-                                }
-                            }
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let result = rt.block_on(async {
+            let mut detector = LicenseDetector::new()?;
+            let project = detector.detect(&self.path).await?;
+            let checker = crate::core::CompatibilityChecker::new(false);
+            checker.check(&project)
+        });
+
+        match result {
+            Ok(report) => {
+                if report.is_compatible && report.warnings.is_empty() {
+                    println!("{}", format!("✅ {}", i18n::t("watch.all_compatible")).green());
+                } else {
+                    if !report.errors.is_empty() {
+                        println!("{}", format!("❌ {}:", i18n::t("check.errors")).red().bold());
+                        for err in &report.errors {
+                            println!(
+                                "   ✗ {} ({}) ↔ {} ({})",
+                                err.package1, err.license1, err.package2, err.license2
+                            );
                         }
                     }
-                    Err(e) => eprintln!("{}: {}", i18n::t("common.error"), e),
+                    if !report.warnings.is_empty() {
+                        println!("{}", format!("⚠️  {}:", i18n::t("check.warnings")).yellow().bold());
+                        for warn in &report.warnings {
+                            println!("   ⚠ {}: {}", warn.package, warn.message);
+                        }
+                    }
                 }
             }
-            Err(e) => eprintln!("Parse error: {}", e),
+            Err(e) => eprintln!("{}: {}", i18n::t("common.error"), e),
         }
     }
 

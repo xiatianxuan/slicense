@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use reqwest::Client;
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 const CRATES_IO_API: &str = "https://crates.io/api/v1";
@@ -32,8 +33,8 @@ struct VersionInfo {
 }
 
 pub struct CratesIoClient {
-    client: Client,
-    cache: HashMap<String, Option<String>>,
+    client: Arc<Client>,
+    cache: Arc<std::sync::Mutex<HashMap<String, Option<String>>>>,
 }
 
 impl CratesIoClient {
@@ -45,14 +46,14 @@ impl CratesIoClient {
             .context("Failed to create HTTP client")?;
 
         Ok(Self {
-            client,
-            cache: HashMap::new(),
+            client: Arc::new(client),
+            cache: Arc::new(std::sync::Mutex::new(HashMap::new())),
         })
     }
 
-    pub async fn get_license(&mut self, name: &str, version: &str) -> Result<Option<String>> {
+    pub async fn get_license(&self, name: &str, version: &str) -> Result<Option<String>> {
         let cache_key = format!("{}:{}", name, version);
-        if let Some(cached) = self.cache.get(&cache_key) {
+        if let Some(cached) = self.cache.lock().unwrap().get(&cache_key) {
             return Ok(cached.clone());
         }
 
@@ -64,7 +65,7 @@ impl CratesIoClient {
             .context("Failed to fetch crate info")?;
 
         if !response.status().is_success() {
-            self.cache.insert(cache_key, None);
+            self.cache.lock().unwrap().insert(cache_key, None);
             return Ok(None);
         }
 
@@ -74,7 +75,7 @@ impl CratesIoClient {
             .context("Failed to parse response")?;
 
         let license = version_response.version.license;
-        self.cache.insert(cache_key, license.clone());
+        self.cache.lock().unwrap().insert(cache_key, license.clone());
         Ok(license)
     }
 

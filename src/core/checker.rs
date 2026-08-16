@@ -1,6 +1,5 @@
 use crate::models::{CompatibilityError, CompatibilityReport, CompatibilityWarning, LicenseType, ProjectInfo};
 use anyhow::Result;
-use std::collections::HashMap;
 
 pub struct CompatibilityChecker {
     strict: bool,
@@ -46,20 +45,22 @@ impl CompatibilityChecker {
         }
 
         // Check for incompatible license combinations
-        let license_deps: Vec<_> = self.group_by_license(project).into_iter().collect();
+        let license_deps = self.group_by_license(project);
         let incompatible_pairs = Self::get_incompatible_pairs();
 
         for (i, (license1, deps1)) in license_deps.iter().enumerate() {
             for (license2, deps2) in license_deps.iter().skip(i + 1) {
-                let key = Self::make_pair_key(license1, license2);
-                if let Some(reason) = incompatible_pairs.get(&key) {
-                    errors.push(CompatibilityError {
-                        package1: deps1.first().unwrap_or(&"unknown".to_string()).clone(),
-                        license1: license1.clone(),
-                        package2: deps2.first().unwrap_or(&"unknown".to_string()).clone(),
-                        license2: license2.clone(),
-                        reason: reason.clone(),
-                    });
+                for ((l1, l2), reason) in &incompatible_pairs {
+                    if (license1 == l1 && license2 == l2) || (license1 == l2 && license2 == l1) {
+                        errors.push(CompatibilityError {
+                            package1: deps1.first().unwrap_or(&"unknown".to_string()).clone(),
+                            license1: license1.clone(),
+                            package2: deps2.first().unwrap_or(&"unknown".to_string()).clone(),
+                            license2: license2.clone(),
+                            reason: reason.to_string(),
+                        });
+                        break;
+                    }
                 }
             }
         }
@@ -132,19 +133,13 @@ impl CompatibilityChecker {
         map
     }
 
-    fn make_pair_key(l1: &LicenseType, l2: &LicenseType) -> String {
-        let mut keys = vec![l1.to_string(), l2.to_string()];
-        keys.sort();
-        keys.join(":")
-    }
-
-    fn get_incompatible_pairs() -> HashMap<String, String> {
-        let mut pairs = HashMap::new();
-        pairs.insert("GPL-2.0:GPL-3.0".to_string(), "GPL-2.0 and GPL-3.0 are incompatible due to additional restrictions in GPL-3.0".to_string());
-        pairs.insert("Apache-2.0:GPL-2.0".to_string(), "Apache-2.0 is not compatible with GPL-2.0 due to patent clause restrictions".to_string());
-        pairs.insert("GPL-2.0:MIT".to_string(), "GPL-2.0 code cannot be included in MIT projects without relicensing".to_string());
-        pairs.insert("GPL-3.0:MIT".to_string(), "GPL-3.0 code cannot be included in MIT projects without relicensing".to_string());
-        pairs
+    fn get_incompatible_pairs() -> Vec<((LicenseType, LicenseType), &'static str)> {
+        vec![
+            ((LicenseType::Gpl2, LicenseType::Gpl3), "GPL-2.0 and GPL-3.0 are incompatible due to additional restrictions in GPL-3.0"),
+            ((LicenseType::Apache2, LicenseType::Gpl2), "Apache-2.0 is not compatible with GPL-2.0 due to patent clause restrictions"),
+            ((LicenseType::Gpl2, LicenseType::Mit), "GPL-2.0 code cannot be included in MIT projects without relicensing"),
+            ((LicenseType::Gpl3, LicenseType::Mit), "GPL-3.0 code cannot be included in MIT projects without relicensing"),
+        ]
     }
 
     fn is_compatible(project_license: &LicenseType, dep_license: &LicenseType) -> bool {

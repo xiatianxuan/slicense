@@ -1,6 +1,7 @@
 use crate::config::SlicenseConfig;
 use crate::core::LicenseGenerator;
 use crate::models::ProjectInfo;
+use crate::package_manager;
 use anyhow::Result;
 use colored::Colorize;
 use std::path::Path;
@@ -35,11 +36,32 @@ impl AutoFixer {
             });
         }
 
-        // 检查 Cargo.toml 中是否有 license 字段
+        // 根据项目类型检查 manifest 中是否有 license 字段
+        let project_type = package_manager::detect_project_type(project_path);
+        match project_type {
+            package_manager::ProjectType::Cargo => {
+                self.check_cargo_license(project_path, &mut actions);
+            }
+            package_manager::ProjectType::Npm => {
+                self.check_npm_license(project_path, &mut actions);
+            }
+            package_manager::ProjectType::Pip => {
+                self.check_python_license(project_path, &mut actions);
+            }
+            _ => {}
+        }
+
+        Ok(FixResult {
+            actions,
+            success: true,
+        })
+    }
+
+    fn check_cargo_license(&self, project_path: &Path, actions: &mut Vec<FixAction>) {
         let cargo_toml = project_path.join("Cargo.toml");
         if cargo_toml.exists() {
-            let content = std::fs::read_to_string(&cargo_toml)?;
-            let parsed: Result<crate::models::CargoToml, _> = toml::from_str(&content);
+            let content = std::fs::read_to_string(&cargo_toml).unwrap_or_default();
+            let parsed: Result<crate::utils::cargo::CargoToml, _> = toml::from_str(&content);
             let has_license = parsed
                 .ok()
                 .and_then(|t| t.package)
@@ -59,11 +81,52 @@ impl AutoFixer {
                 }
             }
         }
+    }
 
-        Ok(FixResult {
-            actions,
-            success: true,
-        })
+    fn check_npm_license(&self, project_path: &Path, actions: &mut Vec<FixAction>) {
+        let package_json = project_path.join("package.json");
+        if package_json.exists() {
+            let content = std::fs::read_to_string(&package_json).unwrap_or_default();
+            #[derive(serde::Deserialize)]
+            struct Pkg { license: Option<serde_json::Value> }
+            let has_license = serde_json::from_str::<Pkg>(&content)
+                .ok()
+                .and_then(|p| p.license)
+                .is_some();
+
+            if !has_license {
+                if let Some(license) = &self.config.default_license {
+                    actions.push(FixAction {
+                        action_type: FixActionType::SuggestedFix,
+                        description: format!(
+                            "Consider adding 'license': \"{}\" to package.json",
+                            license
+                        ),
+                        file: Some(package_json.to_string_lossy().to_string()),
+                    });
+                }
+            }
+        }
+    }
+
+    fn check_python_license(&self, project_path: &Path, actions: &mut Vec<FixAction>) {
+        let pyproject = project_path.join("pyproject.toml");
+        if pyproject.exists() {
+            let content = std::fs::read_to_string(&pyproject).unwrap_or_default();
+            let has_license = content.contains("license");
+            if !has_license {
+                if let Some(license) = &self.config.default_license {
+                    actions.push(FixAction {
+                        action_type: FixActionType::SuggestedFix,
+                        description: format!(
+                            "Consider adding license = \"{}\" to pyproject.toml",
+                            license
+                        ),
+                        file: Some(pyproject.to_string_lossy().to_string()),
+                    });
+                }
+            }
+        }
     }
 
     pub fn print_result(&self, result: &FixResult) {

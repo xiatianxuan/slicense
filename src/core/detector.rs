@@ -1,80 +1,103 @@
-use crate::models::{Dependency, LicenseType, ProjectInfo};
-use crate::utils::{CargoParser, CratesIoClient};
+use crate::cache::LicenseCache;
+use crate::models::{LicenseType, ProjectInfo};
+use crate::package_manager;
+use crate::utils::CratesIoClient;
 use anyhow::Result;
-use colored::Colorize;
 use std::path::Path;
 
 pub struct LicenseDetector {
     client: CratesIoClient,
+    cache: LicenseCache,
 }
 
 impl LicenseDetector {
     pub fn new() -> Result<Self> {
         Ok(Self {
             client: CratesIoClient::new()?,
+            cache: LicenseCache::new(None)?,
         })
     }
 
+    pub fn with_cache(cache_dir: Option<&Path>) -> Result<Self> {
+        Ok(Self {
+            client: CratesIoClient::new()?,
+            cache: LicenseCache::new(cache_dir)?,
+        })
+    }
+
+    /// 检测项目的许可证信息，使用 PackageManager trait 自动识别项目类型
     pub async fn detect(&mut self, path: &Path) -> Result<ProjectInfo> {
-        let package = CargoParser::get_package_info(path)?;
-        let direct_deps = CargoParser::get_direct_dependencies(path)?;
-        let all_deps = CargoParser::get_all_dependencies(path)?;
+        let project_type = package_manager::detect_project_type(path);
 
-        let mut dependencies = Vec::new();
+        if project_type == package_manager::ProjectType::Unknown {
+            anyhow::bail!(
+                "Unable to detect project type at {:?}. Supported: Cargo, npm, Go, pip.",
+                path
+            );
+        }
 
-        for lock_pkg in all_deps {
-            // Skip the project itself
-            if lock_pkg.name == package.name && lock_pkg.version == package.version {
+        let mut project = package_manager::parse_project(path)?;
+
+        // 对于 Cargo 项目，从 crates.io 补充许可证信息
+        if project_type == package_manager::ProjectType::Cargo {
+            self.enrich_cargo_licenses(&mut project).await?;
+        }
+
+        // 对于其他生态，如果有可用的在线查询，也可以补充
+
+        Ok(project)
+    }
+
+    /// 从 crates.io 查询 Cargo 依赖的许可证信息（并发 + 缓存）
+    async fn enrich_cargo_licenses(&mut self, project: &mut ProjectInfo) -> Result<()> {
+        // 先收集需要查询的依赖 (name, version)
+        let pending: Vec<(String, String)> = project
+            .dependencies
+            .iter()
+            .filter(|d| d.license.is_none())
+            .map(|d| (d.name.clone(), d.version.clone()))
+            .collect();
+
+        let mut needs_network = Vec::new();
+
+        for (name, version) in &pending {
+            // 检查磁盘缓存
+            if let Some(cached) = self.cache.get(name, version) {
+                if let Some(license_str) = cached {
+                    if let Some(d) = project.dependencies.iter_mut().find(|d| d.name == *name && d.version == *version) {
+                        d.license = Some(LicenseType::from_str(&license_str));
+                    }
+                }
                 continue;
             }
-
-            let is_direct = direct_deps.contains(&lock_pkg.name);
-            let license_str = self.client.get_license(&lock_pkg.name, &lock_pkg.version).await?;
-            let license = license_str.map(|s| LicenseType::from_str(&s));
-
-            dependencies.push(Dependency {
-                name: lock_pkg.name,
-                version: lock_pkg.version,
-                license,
-                repository: None,
-                description: None,
-                is_direct,
-            });
+            needs_network.push((name.clone(), version.clone()));
         }
 
-        let project_license = package.license.map(|s| LicenseType::from_str(&s));
+        // 并发查询 crates.io（但不借用 self）
+        if !needs_network.is_empty() {
+            let mut results = Vec::new();
+            for (name, version) in &needs_network {
+                results.push(self.client.get_license(name, version));
+            }
+            let network_results: Vec<Result<Option<String>>> = futures::future::join_all(results).await;
 
-        Ok(ProjectInfo {
-            name: package.name,
-            version: package.version,
-            license: project_license,
-            dependencies,
-        })
-    }
+            for ((name, version), result) in needs_network.into_iter().zip(network_results.into_iter()) {
+                let license_str = result.ok().flatten();
+                let license = license_str.as_ref().map(|s| LicenseType::from_str(s));
 
-    pub fn print_detection_results(project: &ProjectInfo) {
-        println!("\n{}", "=== License Detection Results ===".bold().green());
-        println!("Project: {} v{}", project.name.bold(), project.version);
-        if let Some(license) = &project.license {
-            println!("License: {}", license.to_string().cyan());
+                // 更新依赖
+                if let Some(dep) = project.dependencies.iter_mut().find(|d| d.name == name && d.version == version) {
+                    dep.license = license;
+                }
+
+                // 写入磁盘缓存
+                self.cache.set(&name, &version, license_str);
+            }
+
+            // 保存缓存
+            self.cache.save().ok();
         }
 
-        let direct_count = project.dependencies.iter().filter(|d| d.is_direct).count();
-        let transitive_count = project.dependencies.len() - direct_count;
-
-        println!("\n{}", "Dependencies:".bold());
-        println!("  Direct: {}", direct_count.to_string().yellow());
-        println!("  Transitive: {}", transitive_count.to_string().yellow());
-        println!("  Total: {}", project.dependencies.len().to_string().yellow());
-
-        println!("\n{}", "Dependency Details:".bold());
-        for dep in &project.dependencies {
-            let dep_type = if dep.is_direct { "direct" } else { "transitive" };
-            let license_str = match &dep.license {
-                Some(l) => l.to_string().green().to_string(),
-                None => "UNKNOWN".red().to_string(),
-            };
-            println!("  {} v{} [{}] - {}", dep.name, dep.version, dep_type, license_str);
-        }
+        Ok(())
     }
 }

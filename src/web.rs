@@ -1,9 +1,12 @@
 use crate::config::SlicenseConfig;
-use crate::models::ProjectInfo;
 use crate::core::ReportGenerator;
+use crate::models::ProjectInfo;
 use anyhow::Result;
 use colored::Colorize;
+use std::io::Write;
 use std::net::TcpListener;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 pub struct WebUI {
     config: SlicenseConfig,
@@ -19,6 +22,7 @@ impl WebUI {
         let addr = format!("127.0.0.1:{}", port);
 
         let listener = TcpListener::bind(&addr)?;
+        listener.set_nonblocking(true)?;
         println!("{}", format!("Web UI running at http://{}", addr).green().bold());
         println!("{}", "Press Ctrl+C to stop".dimmed());
 
@@ -27,10 +31,22 @@ impl WebUI {
         }
 
         let report = ReportGenerator::generate_report(project);
-        // 预渲染 HTML，避免每个请求重新生成
         let html = Self::render_page(project, &report);
 
+        let running = Arc::new(AtomicBool::new(true));
+        let r = running.clone();
+
+        // 监听 Ctrl+C
+        ctrlc::set_handler(move || {
+            r.store(false, Ordering::SeqCst);
+            println!("\n{}", "Shutting down...".yellow());
+        })?;
+
+        // 接受连接，非阻塞模式
         for stream in listener.incoming() {
+            if !running.load(Ordering::SeqCst) {
+                break;
+            }
             match stream {
                 Ok(mut stream) => {
                     let html = html.clone();
@@ -39,15 +55,21 @@ impl WebUI {
                         html.len(),
                         html
                     );
-                    use std::io::Write;
                     let _ = stream.write_all(response.as_bytes());
                 }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    // 没有连接，短暂休眠后继续
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
                 Err(e) => {
-                    eprintln!("Error: {}", e);
+                    if running.load(Ordering::SeqCst) {
+                        eprintln!("Error: {}", e);
+                    }
                 }
             }
         }
 
+        println!("{}", "Web UI stopped.".green());
         Ok(())
     }
 

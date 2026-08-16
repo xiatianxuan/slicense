@@ -5,6 +5,26 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
 
+/// 根据包名推断生态并生成 purl（Package URL）
+fn purl_for_package(name: &str, version: &str) -> String {
+    // 简单启发式判断：根据命名模式或已知注册表
+    if name.contains('/') {
+        // GitHub 风格: Go 模块或 scoped npm 包
+        if name.starts_with("github.com/") || name.starts_with("golang.org/") || name.starts_with("google.golang.org/") {
+            format!("pkg:golang/{}@{}", name, version)
+        } else {
+            // scoped npm 包: @scope/name
+            format!("pkg:npm/{}@{}", name, version)
+        }
+    } else if name.contains('.') && !name.contains('@') && !name.contains('!') {
+        // 带点号的可能为 Go 模块路径
+        format!("pkg:golang/{}@{}", name, version)
+    } else {
+        // 默认作为 cargo 包
+        format!("pkg:cargo/{}@{}", name, version)
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SPDXDocument {
     pub spdx_version: String,
@@ -160,7 +180,8 @@ impl SBOMGenerator {
                 .map(|l| l.to_string())
                 .unwrap_or_else(|| "UNKNOWN".to_string());
 
-            let purl = format!("pkg:cargo/{}@{}", dep.name, dep.version);
+            // 根据生态生成 purl
+            let purl = purl_for_package(&dep.name, &dep.version);
 
             components.push(CycloneDXComponent {
                 component_type: "library".to_string(),

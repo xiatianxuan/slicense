@@ -6,6 +6,15 @@ use colored::Colorize;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
+/// 判断一个目录是否为受支持的项目根目录
+fn is_project_root(path: &Path) -> bool {
+    path.join("Cargo.toml").exists()
+        || path.join("package.json").exists()
+        || path.join("go.mod").exists()
+        || path.join("requirements.txt").exists()
+        || path.join("pyproject.toml").exists()
+}
+
 pub struct ProjectScanner {
     #[allow(dead_code)]
     config: SlicenseConfig,
@@ -40,7 +49,7 @@ impl ProjectScanner {
         let mut projects = Vec::new();
 
         // 检查根目录是否是项目
-        if root_path.join("Cargo.toml").exists() {
+        if is_project_root(root_path) {
             projects.push(root_path.to_path_buf());
         }
 
@@ -55,7 +64,7 @@ impl ProjectScanner {
         {
             if let Ok(entry) = entry {
                 let path = entry.path();
-                if path != root_path && path.join("Cargo.toml").exists() {
+                if path != root_path && is_project_root(path) {
                     projects.push(path.to_path_buf());
                 }
             }
